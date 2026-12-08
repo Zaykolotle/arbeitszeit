@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arbeitszeit">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-512.png">
+<title>Arbeitszeit</title>
+<style>
+  :root {
+    --bg: #f2f2f7; --fg: #000; --muted: #8e8e93; --card: #fff;
+    --line: #d1d1d6; --accent: #000; --accent-fg: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --fg: #fff; --muted: #8e8e93; --card: #1c1c1e;
+            --line: #38383a; --accent: #fff; --accent-fg: #000; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
+
+  header { display: flex; justify-content: flex-end; padding-top: 12px; }
+  .icon-btn { background: none; border: 0; color: var(--muted); padding: 8px; cursor: pointer; }
+  .icon-btn svg { width: 24px; height: 24px; display: block; }
+
+  main { flex: 1; display: flex; flex-direction: column; justify-content: center;
+    gap: 16px; padding-bottom: 18vh; max-width: 420px; width: 100%; margin: 0 auto; }
+
+  .price { display: flex; align-items: baseline; gap: 10px;
+    border-bottom: 2px solid var(--line); padding-bottom: 6px; }
+  .price span { font-size: 28px; color: var(--muted); font-weight: 500; }
+  .price input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg);
+    font-family: inherit; font-size: 48px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; padding: 0; }
+  .price input::placeholder { color: var(--line); }
+
+  .go { border: 0; border-radius: 14px; background: var(--accent); color: var(--accent-fg);
+    font-family: inherit; font-size: 18px; font-weight: 600; padding: 16px; cursor: pointer; }
+  .go:active { opacity: .7; }
+
+  .result { min-height: 96px; text-align: center; }
+  .result .big { font-size: 40px; font-weight: 700; letter-spacing: -.5px;
+    font-variant-numeric: tabular-nums; }
+  .result .small { color: var(--muted); margin-top: 4px; font-size: 16px; }
+  .result.pop .big { animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: scale(.92); opacity: 0; } }
+
+  /* Einstellungen */
+  dialog { border: 0; padding: 0; background: var(--bg); color: var(--fg);
+    width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  .sheet { padding: calc(env(safe-area-inset-top) + 12px) 20px 24px; max-width: 460px; margin: 0 auto; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  .sheet-head h2 { margin: 0; font-size: 22px; }
+  .done { background: none; border: 0; color: var(--fg); font-family: inherit; font-size: 17px; font-weight: 600; cursor: pointer; padding: 8px 0; }
+  .group { background: var(--card); border-radius: 12px; overflow: hidden; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 16px; min-height: 48px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row label { font-size: 17px; }
+  .row input, .row select { border: 0; outline: 0; background: none; color: var(--fg);
+    font-family: inherit; font-size: 17px; text-align: right; width: 140px; }
+  .hint { color: var(--muted); font-size: 13px; padding: 8px 16px 0; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<header>
+  <button class="icon-btn" id="openSettings" aria-label="Einstellungen">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+    </svg>
+  </button>
+</header>
+
+<main>
+  <form id="calc" class="price" autocomplete="off">
+    <span id="cur">CHF</span>
+    <input id="price" type="text" inputmode="decimal" placeholder="0" aria-label="Preis" enterkeyhint="go">
+  </form>
+  <button class="go" id="go" form="calc" type="submit">Wie lange?</button>
+  <div class="result" id="result" aria-live="polite"></div>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="sheet">
+    <div class="sheet-head">
+      <h2>Einstellungen</h2>
+      <button class="done" value="ok">Fertig</button>
+    </div>
+    <div class="group">
+      <div class="row">
+        <label for="salary">Nettolohn / Monat</label>
+        <input id="salary" type="text" inputmode="decimal" placeholder="z. B. 5500">
+      </div>
+      <div class="row">
+        <label for="hours">Stunden / Woche</label>
+        <input id="hours" type="text" inputmode="decimal" placeholder="42">
+      </div>
+      <div class="row">
+        <label for="months">Löhne pro Jahr</label>
+        <select id="months"><option value="12">12</option><option value="13">13</option></select>
+      </div>
+      <div class="row">
+        <label for="currency">Währung</label>
+        <input id="currency" type="text" maxlength="4" placeholder="CHF">
+      </div>
+    </div>
+    <p class="hint">Nettolohn verwenden – also das, was effektiv auf dem Konto landet. Daten bleiben nur auf diesem Gerät.</p>
+  </form>
+</dialog>
+
+<script>
+const KEY = 'worktime-config';
+const DEFAULTS = { salary: 0, hours: 42, months: 12, currency: 'CHF' };
+const $ = id => document.getElementById(id);
+
+const load = () => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') });
+const save = cfg => localStorage.setItem(KEY, JSON.stringify(cfg));
+
+// "1'299.90", "1299,90", "1 299" → 1299.9
+function num(str) {
+  const s = String(str).replace(/[\s'’]/g, '').replace(',', '.');
+  const n = parseFloat(s);
+  return isFinite(n) ? n : NaN;
+}
+
+function hourlyRate(cfg) {
+  const yearly = cfg.salary * cfg.months;
+  const hoursPerYear = cfg.hours * 52;
+  return yearly / hoursPerYear;
+}
+
+function format(minutes, cfg) {
+  minutes = Math.round(minutes);
+  if (minutes < 1) return { big: '< 1 min', small: '' };
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  const big = h === 0 ? `${m} min` : (m === 0 ? `${h} h` : `${h} h ${m} min`);
+
+  const dayHours = cfg.hours / 5;
+  const days = minutes / 60 / dayHours;
+  let small = '';
+  if (days >= 1) {
+    const d = days.toLocaleString('de-CH', { maximumFractionDigits: 1 });
+    small = `≈ ${d} Arbeitstag${days >= 1.05 ? 'e' : ''}`;
+    if (days >= 21) {
+      const months = (days / (52 * 5 / 12)).toLocaleString('de-CH', { maximumFractionDigits: 1 });
+      small += ` · ${months} Monate`;
+    }
+  }
+  return { big, small };
+}
+
+function show(big, small) {
+  const r = $('result');
+  r.innerHTML = '';
+  const b = document.createElement('div'); b.className = 'big'; b.textContent = big;
+  const s = document.createElement('div'); s.className = 'small'; s.textContent = small;
+  r.append(b, s);
+  r.classList.remove('pop'); void r.offsetWidth; r.classList.add('pop');
+}
+
+$('calc').addEventListener('submit', e => {
+  e.preventDefault();
+  const cfg = load();
+  if (!(cfg.salary > 0) || !(cfg.hours > 0)) { openSettings(); return; }
+  const price = num($('price').value);
+  if (!(price > 0)) { $('result').innerHTML = ''; $('price').focus(); return; }
+  const { big, small } = format(price / hourlyRate(cfg) * 60, cfg);
+  show(big, small);
+  $('price').blur();
+});
+
+// Einstellungen
+function openSettings() {
+  const cfg = load();
+  $('salary').value = cfg.salary || '';
+  $('hours').value = cfg.hours || '';
+  $('months').value = String(cfg.months);
+  $('currency').value = cfg.currency;
+  $('settings').showModal();
+}
+$('openSettings').addEventListener('click', openSettings);
+$('settings').addEventListener('close', () => {
+  const cfg = {
+    salary: num($('salary').value) || 0,
+    hours: num($('hours').value) || DEFAULTS.hours,
+    months: Number($('months').value),
+    currency: ($('currency').value.trim() || DEFAULTS.currency).toUpperCase(),
+  };
+  save(cfg);
+  $('cur').textContent = cfg.currency;
+  if ($('price').value) $('calc').requestSubmit();
+});
+
+$('cur').textContent = load().currency;
+if (!(load().salary > 0)) openSettings();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
