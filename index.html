@@ -39,7 +39,48 @@
   .projection { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
     color: var(--muted); font-size: 15px; line-height: 1.45; }
   .projection b { color: var(--fg); font-weight: 600; }
-  .lunch-btn { margin-top: 18px; }
+  [hidden] { display: none !important; }
+
+  /* Haken "Mittagessen" */
+  .check { display: inline-flex; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 14px;
+    border-radius: 999px; background: var(--card); font-size: 15px; font-weight: 600; cursor: pointer;
+    user-select: none; -webkit-user-select: none; }
+  .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--fg); }
+  .row .check { margin: 0; padding: 0; background: none; }
+
+  /* Tabs */
+  .tabs { display: flex; border-top: 1px solid var(--line); margin: 0 -24px; padding: 4px 24px 0; }
+  .tab { flex: 1; background: none; border: 0; color: var(--muted); font-family: inherit;
+    font-size: 15px; font-weight: 600; padding: 12px 8px; cursor: pointer; }
+  .tab.active { color: var(--fg); }
+
+  /* Ausgaben */
+  .spend { flex: 1; overflow-y: auto; max-width: 420px; width: 100%; margin: 0 auto; padding: 4px 0 24px; }
+  .month-nav { display: flex; align-items: center; justify-content: space-between; }
+  .month-nav h2 { margin: 0; font-size: 22px; }
+  .navbtn { background: none; border: 0; color: var(--fg); font-size: 28px; line-height: 1;
+    padding: 4px 12px; cursor: pointer; }
+  .navbtn:disabled { color: var(--line); cursor: default; }
+  .bars { display: flex; gap: 8px; align-items: flex-end; margin: 4px 0 20px; }
+  .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .bar i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: var(--muted); opacity: .6; }
+  .bar.now i { background: var(--fg); opacity: 1; }
+  .bar .v { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 15px; }
+  .bar .l { font-size: 11px; color: var(--muted); }
+  .facts .row { font-size: 15px; }
+  .facts .val { color: var(--muted); text-align: right; }
+  .facts .row.over .val { color: #ff3b30; }
+  .go.add { width: 100%; margin-top: 16px; }
+  .addform { margin-top: 16px; }
+  .addform .row input { width: 60%; }
+  .addform .row > span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .addform .check { font-weight: 400; font-size: 17px; }
+  .addform .row { gap: 8px; }
+  .addform .chip { font-size: 14px; padding: 8px 12px; }
+  .addform .chip.quiet { padding: 8px 4px; }
+  .item .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .item .x { background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1;
+    padding: 4px 0 4px 4px; cursor: pointer; }
   .icon-btn { background: none; border: 0; color: var(--muted); padding: 8px; cursor: pointer; }
   .icon-btn svg { width: 24px; height: 24px; display: block; }
 
@@ -102,7 +143,7 @@
   .due .chip.primary { background: var(--accent); }
   .due .chip.quiet, .item .chip.quiet { background: none; }
 
-  footer { text-align: center; padding-bottom: 16px; min-height: 52px; }
+  footer { text-align: center; padding-bottom: 4px; }
   .stats { background: none; border: 0; color: var(--muted); font-family: inherit; font-size: 15px;
     padding: 12px; cursor: pointer; }
   .stats b { color: var(--fg); font-weight: 600; }
@@ -136,7 +177,7 @@
   </button>
 </header>
 
-<main>
+<main id="calcView">
   <div id="due"></div>
   <form id="calc" class="price" autocomplete="off">
     <span id="cur">CHF</span>
@@ -146,7 +187,15 @@
   <div class="result" id="result" aria-live="polite"></div>
 </main>
 
-<footer><button class="stats" id="openList" hidden></button></footer>
+<section id="spendView" class="spend" hidden></section>
+
+<footer>
+  <button class="stats" id="openList" hidden></button>
+  <nav class="tabs">
+    <button class="tab active" data-tab="calc" type="button">Rechner</button>
+    <button class="tab" data-tab="spend" type="button">Ausgaben</button>
+  </nav>
+</footer>
 
 <dialog id="list">
   <form method="dialog" class="sheet">
@@ -210,10 +259,21 @@ const $ = id => document.getElementById(id);
 const load = () => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') });
 const save = cfg => localStorage.setItem(KEY, JSON.stringify(cfg));
 
-// Warteliste + Verzichte: { waiting: [{id,name,price,minutes,due}], skipped: [{name,price,minutes,date}] }
+// Gespeicherte Daten:
+//   waiting:   [{id,name,price,minutes,due}]   – Warteliste
+//   skipped:   [{name,price,minutes,date}]     – Verzichte
+//   purchases: [{id,date,price,name,lunch}]    – Ausgaben (lunch = Haken "Mittagessen")
 const WKEY = 'worktime-wishes';
-const loadW = () => ({ waiting: [], skipped: [], lunches: [], ...JSON.parse(localStorage.getItem(WKEY) || '{}') });
 const saveW = w => localStorage.setItem(WKEY, JSON.stringify(w));
+function loadW() {
+  const w = { waiting: [], skipped: [], purchases: [], ...JSON.parse(localStorage.getItem(WKEY) || '{}') };
+  if (w.lunches) {   // Migration: früher separat gespeicherte Mittagessen werden zu Ausgaben
+    w.purchases.push(...w.lunches.map(l => ({ id: l.id, date: l.date, price: l.price, name: '', lunch: true })));
+    delete w.lunches;
+    saveW(w);
+  }
+  return w;
+}
 const DAY = 86400000;
 
 // Kleiner DOM-Helfer: el('div', {className:'x', onclick: f}, 'Text', kind, …)
@@ -222,8 +282,14 @@ function el(tag, props = {}, ...children) {
   n.append(...children.filter(c => c != null && c !== ''));
   return n;
 }
-const money = (p, cfg) => `${cfg.currency} ${p.toLocaleString('de-CH', { maximumFractionDigits: 2 })}`;
+// 25 → "CHF 25", 68.5 → "CHF 68.50"
+const money = (p, cfg) => {
+  const d = Number.isInteger(Math.round(p * 100) / 100) ? 0 : 2;
+  return `${cfg.currency} ${p.toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+};
 const label = (item, cfg) => item.name || money(item.price, cfg);
+const sum = list => list.reduce((s, x) => s + x.price, 0);
+const inMonth = (ts, y, m) => { const d = new Date(ts); return d.getFullYear() === y && d.getMonth() === m; };
 
 // "1'299.90", "1299,90", "1 299" → 1299.9
 function num(str) {
@@ -272,11 +338,6 @@ function show(big, small, extra) {
   r.classList.remove('pop'); void r.offsetWidth; r.classList.add('pop');
 }
 
-function reset() {
-  $('price').value = '';
-  $('result').replaceChildren();
-}
-
 // ---------- Rechnen + Entscheiden ----------
 $('calc').addEventListener('submit', e => {
   e.preventDefault();
@@ -287,12 +348,14 @@ $('calc').addEventListener('submit', e => {
   const minutes = price / hourlyRate(cfg) * 60;
   const { big, small } = format(minutes, cfg);
   const isLunch = cfg.lunch > 0 && price >= SMALL_MAX && price <= LUNCH_MAX;
-  const extra = el('div', {}, projection(price, cfg, isLunch),
-    isLunch ? el('button', { className: 'chip primary lunch-btn', type: 'button', onclick: () => logLunch(price) }, 'Mittagessen eintragen') : null,
-    decisionButtons(price, minutes, !isLunch));
+  const lunchCheck = isLunch ? checkbox('Mittagessen') : null;
+  const extra = el('div', {}, projection(price, cfg, isLunch), lunchCheck,
+    decisionButtons(price, minutes, !isLunch, () => !!lunchCheck?.querySelector('input').checked));
   show(big, small, extra);
   $('price').blur();
 });
+
+const checkbox = text => el('label', { className: 'check' }, el('input', { type: 'checkbox' }), el('span', {}, text));
 
 // Hochrechnung: kleine Beträge summieren sich – das soll sichtbar werden
 function projection(price, cfg, isLunch) {
@@ -305,40 +368,52 @@ function projection(price, cfg, isLunch) {
     '≈ ', el('b', {}, `${money(Math.round(perYear), cfg)} pro Jahr`), ' · ', el('b', {}, time), ' Arbeit');
 }
 
-function decisionButtons(price, minutes, laterIsPrimary = true) {
+function decisionButtons(price, minutes, laterIsPrimary, isLunch) {
   const box = el('div', { className: 'actions' },
     el('button', { className: 'chip', type: 'button', onclick: () => skip({ name: '', price, minutes }) }, 'Verzichten'),
     el('button', { className: 'chip' + (laterIsPrimary ? ' primary' : ''), type: 'button', onclick: () => box.replaceWith(laterForm(price, minutes)) }, 'Später'),
-    el('button', { className: 'chip quiet', type: 'button', onclick: reset }, 'Kaufen'),
+    el('button', { className: 'chip quiet', type: 'button', onclick: () => purchase(price, '', isLunch()) }, 'Kaufen'),
   );
   return box;
 }
 
-// ---------- Mittagszähler ----------
-const monthName = () => new Date().toLocaleDateString('de-CH', { month: 'long' });
+// ---------- Ausgaben + Mittagszähler ----------
+const monthName = (d = new Date()) => d.toLocaleDateString('de-CH', { month: 'long' });
 function lunchesThisMonth(w = loadW()) {
-  const now = new Date();
-  return w.lunches.filter(l => { const d = new Date(l.date); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
+  const n = new Date();
+  return w.purchases.filter(p => p.lunch && inMonth(p.date, n.getFullYear(), n.getMonth()));
 }
 // Betrag der Mittagessen, die über dem Plan liegen (alles ab dem (n+1)-ten Essen)
-const overPlan = (list, cfg) => list.slice(cfg.lunch).reduce((s, l) => s + l.price, 0);
+const overPlan = (list, cfg) => [...list].sort((a, b) => a.date - b.date).slice(cfg.lunch).reduce((s, l) => s + l.price, 0);
 
-function logLunch(price) {
-  const cfg = load(), w = loadW();
-  w.lunches.push({ id: Date.now(), date: Date.now(), price });
+function addPurchase(price, name, lunch) {
+  const w = loadW();
+  w.purchases.push({ id: Date.now(), date: Date.now(), price, name, lunch: !!lunch });
   saveW(w);
+  return w;
+}
+
+function lunchStatus(w, cfg) {
   const list = lunchesThisMonth(w), n = list.length;
-  $('price').value = '';
-  show(`${n} von ${cfg.lunch}`,
+  return [`${n} von ${cfg.lunch}`,
     n > cfg.lunch ? `Mittagessen im ${monthName()} · ${money(overPlan(list, cfg), cfg)} über Plan`
     : n === cfg.lunch ? `Mittagessen im ${monthName()} · Plan ausgeschöpft`
-    : `Mittagessen im ${monthName()} · noch ${cfg.lunch - n} übrig`);
+    : `Mittagessen im ${monthName()} · noch ${cfg.lunch - n} übrig`];
+}
+
+// "Kaufen" im Rechner: als Ausgabe eintragen
+function purchase(price, name, lunch) {
+  const cfg = load(), w = addPurchase(price, name, lunch);
+  $('price').value = '';
+  if (lunch) show(...lunchStatus(w, cfg));
+  else show('Eingetragen', `${money(price, cfg)} bei den Ausgaben`);
   refresh();
 }
 
-function removeLunch(id) {
+function removePurchase(id) {
+  if (!confirm('Diese Ausgabe löschen?')) return;
   const w = loadW();
-  w.lunches = w.lunches.filter(l => l.id !== id);
+  w.purchases = w.purchases.filter(p => p.id !== id);
   saveW(w);
   refresh();
 }
@@ -374,14 +449,16 @@ function skip(item, fromWaitingId) {
   refresh();
 }
 
-function buy(id) {
+// Wunsch von der Warteliste doch kaufen → wird zur Ausgabe
+function buy(item) {
   const w = loadW();
-  w.waiting = w.waiting.filter(x => x.id !== id);
+  w.waiting = w.waiting.filter(x => x.id !== item.id);
   saveW(w);
+  addPurchase(item.price, item.name, false);
   refresh();
 }
 
-// ---------- Fällige Wünsche, Fusszeile, Übersicht ----------
+// ---------- Fällige Wünsche, Kopf- und Fusszeile ----------
 function refresh() {
   const cfg = load(), w = loadW(), now = Date.now();
 
@@ -393,31 +470,145 @@ function refresh() {
     el('div', { className: 'meta' }, `${due.name ? money(due.price, cfg) + ' · ' : ''}${format(due.minutes, cfg).big}`),
     el('div', { className: 'actions' },
       el('button', { className: 'chip primary', type: 'button', onclick: () => skip(due, due.id) }, 'Nein, verzichten'),
-      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(due.id) }, 'Ja, kaufen')),
+      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(due) }, 'Ja, kaufen')),
   ) : '');
 
   // Mittagszähler oben links – sichtbar, sobald einmal ein Mittagessen eingetragen wurde
   const lunches = lunchesThisMonth(w), badge = $('lunchBadge');
-  badge.hidden = !(cfg.lunch > 0 && w.lunches.length > 0);
+  badge.hidden = !(cfg.lunch > 0 && w.purchases.some(p => p.lunch));
   badge.classList.toggle('over', lunches.length > cfg.lunch);
   badge.replaceChildren('Mittag ', el('b', {}, `${lunches.length} von ${cfg.lunch}`));
 
-  // Fusszeile
+  // Fusszeile im Rechner
   const saved = w.skipped.reduce((s, x) => s + x.minutes, 0);
   const parts = [];
   if (saved > 0) parts.push(el('span', {}, el('b', {}, format(saved, cfg).big), ' gespart'));
   if (w.waiting.length) parts.push(`${w.waiting.length} auf der Warteliste`);
   const btn = $('openList');
-  btn.hidden = parts.length === 0;
+  btn.hidden = parts.length === 0 || currentTab !== 'calc';
   btn.replaceChildren(...parts.flatMap((p, i) => i ? [' · ', p] : [p]));
 
   if ($('list').open) renderList();
+  if (currentTab === 'spend') renderSpend();
 }
 
+// ---------- Tabs ----------
+let currentTab = 'calc';
+function setTab(tab) {
+  currentTab = tab;
+  $('calcView').hidden = tab !== 'calc';
+  $('spendView').hidden = tab !== 'spend';
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  if (tab === 'spend') { monthOffset = 0; addOpen = false; }
+  refresh();
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+// ---------- Ausgaben-Ansicht ----------
+let monthOffset = 0, addOpen = false;
+
+function renderSpend() {
+  const cfg = load(), w = loadW();
+  const first = new Date(); first.setDate(1); first.setMonth(first.getMonth() + monthOffset);
+  const y = first.getFullYear(), m = first.getMonth();
+  const prev = new Date(y, m - 1, 1);
+
+  const list = w.purchases.filter(p => inMonth(p.date, y, m)).sort((a, b) => b.date - a.date);
+  const total = sum(list);
+  const prevTotal = sum(w.purchases.filter(p => inMonth(p.date, prev.getFullYear(), prev.getMonth())));
+  const income = cfg.salary * cfg.months / 12;
+  const lunches = list.filter(p => p.lunch);
+  const savedMonth = sum(w.skipped.filter(s => inMonth(s.date, y, m)));
+
+  // Kopf mit Monatswechsel
+  const head = el('div', { className: 'month-nav' },
+    el('button', { className: 'navbtn', type: 'button', onclick: () => { monthOffset--; renderSpend(); }, ariaLabel: 'Vormonat' }, '‹'),
+    el('h2', {}, `${monthName(first)} ${y}`),
+    el('button', { className: 'navbtn', type: 'button', disabled: monthOffset >= 0, onclick: () => { monthOffset++; renderSpend(); }, ariaLabel: 'Nächster Monat' }, '›'));
+
+  // Total
+  const totalBox = el('div', { className: 'total' },
+    el('div', { className: 'big' }, money(Math.round(total), cfg)),
+    cfg.salary > 0 && total > 0
+      ? el('div', { className: 'small' }, `= ${format(total / hourlyRate(cfg) * 60, cfg).big} Arbeit`, el('br'),
+          `${Math.round(total / income * 100)} % deines Monatseinkommens`)
+      : el('div', { className: 'small' }, 'ausgegeben'));
+
+  // Balken pro Woche (1.–7., 8.–14., …)
+  const bins = [0, 0, 0, 0, 0];
+  list.forEach(p => { bins[Math.min(4, Math.floor((new Date(p.date).getDate() - 1) / 7))] += p.price; });
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const nBins = daysInMonth > 28 ? 5 : 4;
+  const max = Math.max(...bins, 1);
+  const today = new Date();
+  const curBin = monthOffset === 0 ? Math.min(4, Math.floor((today.getDate() - 1) / 7)) : -1;
+  const bars = el('div', { className: 'bars' }, ...bins.slice(0, nBins).map((v, i) =>
+    el('div', { className: 'bar' + (i === curBin ? ' now' : '') },
+      el('span', { className: 'v' }, v > 0 ? Math.round(v).toLocaleString('de-CH') : ''),
+      Object.assign(el('i'), { style: `height:${Math.max(2, v / max * 72)}px` }),
+      el('span', { className: 'l' }, `${i * 7 + 1}.–${Math.min(daysInMonth, i * 7 + 7)}.`))));
+
+  // Kennzahlen
+  const rows = [];
+  if (cfg.lunch > 0) {
+    const over = overPlan(lunches, cfg);
+    rows.push(el('div', { className: 'row' + (lunches.length > cfg.lunch ? ' over' : '') },
+      el('span', {}, 'Mittagessen'),
+      el('span', { className: 'val' }, `${money(sum(lunches), cfg)} · ${lunches.length} von ${cfg.lunch}${over > 0 ? ` · ${money(over, cfg)} über Plan` : ''}`)));
+  }
+  if (savedMonth > 0) rows.push(el('div', { className: 'row' }, el('span', {}, 'Gespart durch Verzicht'), el('span', { className: 'val' }, money(savedMonth, cfg))));
+  if (prevTotal > 0) {
+    const diff = Math.round((total - prevTotal) / prevTotal * 100);
+    rows.push(el('div', { className: 'row' }, el('span', {}, monthName(prev)),
+      el('span', { className: 'val' }, `${money(Math.round(prevTotal), cfg)} (${diff > 0 ? '+' : diff < 0 ? '−' : '±'}${Math.abs(diff)} %)`)));
+  }
+
+  // Liste der Einträge
+  const items = list.map(p => el('div', { className: 'item' },
+    el('div', { className: 'txt' },
+      el('div', { className: 't1' }, p.name || (p.lunch ? 'Mittagessen' : 'Ausgabe')),
+      el('div', { className: 't2' }, new Date(p.date).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' }) + (p.lunch && p.name ? ' · Mittagessen' : ''))),
+    el('div', { className: 'amt' }, money(p.price, cfg)),
+    el('button', { className: 'x', type: 'button', ariaLabel: 'Löschen', onclick: () => removePurchase(p.id) }, '×')));
+
+  $('spendView').replaceChildren(
+    head, totalBox,
+    total > 0 ? bars : null,
+    rows.length ? el('div', { className: 'group facts' }, ...rows) : null,
+    monthOffset === 0 ? (addOpen ? addForm() : el('button', { className: 'go add', type: 'button', onclick: () => { addOpen = true; renderSpend(); } }, '+ Ausgabe')) : null,
+    el('div', { className: 'section' }, 'Einträge'),
+    el('div', { className: 'group' }, ...(items.length ? items : [el('div', { className: 'empty' }, 'Keine Ausgaben in diesem Monat.')])),
+  );
+}
+
+// Formular "+ Ausgabe" für alles, was nicht über den Rechner lief
+function addForm() {
+  const priceIn = el('input', { type: 'text', inputMode: 'decimal', placeholder: '0.00' });
+  const nameIn = el('input', { type: 'text', placeholder: 'optional', maxLength: 60 });
+  const lunch = checkbox('Mittagessen');
+  const f = el('form', { className: 'group addform', autocomplete: 'off' },
+    el('div', { className: 'row' }, el('label', {}, 'Betrag'), priceIn),
+    el('div', { className: 'row' }, el('label', {}, 'Was'), nameIn),
+    el('div', { className: 'row' }, lunch,
+      el('span', {},
+        el('button', { className: 'chip quiet', type: 'button', onclick: () => { addOpen = false; renderSpend(); } }, 'Abbrechen'),
+        el('button', { className: 'chip primary', type: 'submit' }, 'Eintragen'))));
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const price = num(priceIn.value);
+    if (!(price > 0)) { priceIn.focus(); return; }
+    addPurchase(price, nameIn.value.trim(), lunch.querySelector('input').checked);
+    addOpen = false;
+    refresh();
+  });
+  setTimeout(() => priceIn.focus(), 50);
+  return f;
+}
+
+// ---------- Übersicht (Verzicht + Warteliste) ----------
 function renderList() {
   const cfg = load(), w = loadW(), now = Date.now();
   const saved = w.skipped.reduce((s, x) => s + x.minutes, 0);
-  const savedMoney = w.skipped.reduce((s, x) => s + x.price, 0);
 
   const waiting = [...w.waiting].sort((a, b) => a.due - b.due).map(x => {
     const left = Math.ceil((x.due - now) / DAY);
@@ -426,7 +617,7 @@ function renderList() {
         el('div', { className: 't1' }, label(x, cfg)),
         el('div', { className: 't2' }, `${format(x.minutes, cfg).big} · ${left > 0 ? 'noch ' + plural(left, 'Tag', 'Tage') : 'fällig'}`)),
       el('button', { className: 'chip', type: 'button', onclick: () => skip(x, x.id) }, 'Verzichten'),
-      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(x.id) }, 'Kaufen'));
+      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(x) }, 'Kaufen'));
   });
 
   const skipped = w.skipped.map(x => el('div', { className: 'item' },
@@ -435,38 +626,24 @@ function renderList() {
       el('div', { className: 't2' },
         `${format(x.minutes, cfg).big} · ${new Date(x.date).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}`))));
 
-  const lunchList = lunchesThisMonth(w);
-  const lunchRows = [...lunchList].reverse().map(l => el('div', { className: 'item' },
-    el('div', { className: 'txt' },
-      el('div', { className: 't1' }, money(l.price, cfg)),
-      el('div', { className: 't2' }, new Date(l.date).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' }))),
-    el('button', { className: 'chip quiet', type: 'button', onclick: () => removeLunch(l.id) }, 'Entfernen')));
-  const lunchSum = lunchList.reduce((s, l) => s + l.price, 0);
-  const over = overPlan(lunchList, cfg);
-  const lunchSection = cfg.lunch > 0 ? [
-    el('div', { className: 'section' },
-      `Mittagessen ${monthName()} · ${lunchList.length} von ${cfg.lunch} · ${money(lunchSum, cfg)}${over > 0 ? ` · ${money(over, cfg)} über Plan` : ''}`),
-    el('div', { className: 'group' }, ...(lunchRows.length ? lunchRows : [el('div', { className: 'empty' }, 'Diesen Monat noch keins.')])),
-  ] : [];
-
   $('listBody').replaceChildren(
     el('div', { className: 'total' },
       el('div', { className: 'big' }, saved > 0 ? format(saved, cfg).big : '0 min'),
-      el('div', { className: 'small' }, `Freizeit gespart · ${money(savedMoney, cfg)}`)),
-    ...lunchSection,
+      el('div', { className: 'small' }, `Freizeit gespart · ${money(sum(w.skipped), cfg)}`)),
     el('div', { className: 'section' }, 'Warteliste'),
     el('div', { className: 'group' }, ...(waiting.length ? waiting : [el('div', { className: 'empty' }, 'Nichts auf der Warteliste.')])),
     el('div', { className: 'section' }, 'Verzichtet'),
     el('div', { className: 'group' }, ...(skipped.length ? skipped : [el('div', { className: 'empty' }, 'Noch nichts.')])),
     el('button', { className: 'reset', type: 'button', onclick: () => {
-      if (confirm('Warteliste, Verzicht-Zähler und Mittagessen wirklich löschen?')) { saveW({ waiting: [], skipped: [], lunches: [] }); refresh(); }
-    } }, 'Alles zurücksetzen'),
+      if (confirm('Warteliste und Verzicht-Zähler wirklich löschen? Ausgaben bleiben erhalten.')) {
+        const w = loadW(); w.waiting = []; w.skipped = []; saveW(w); refresh();
+      }
+    } }, 'Warteliste und Verzichte zurücksetzen'),
   );
 }
 
-const openList = () => { renderList(); $('list').showModal(); };
-$('openList').addEventListener('click', openList);
-$('lunchBadge').addEventListener('click', openList);
+$('openList').addEventListener('click', () => { renderList(); $('list').showModal(); });
+$('lunchBadge').addEventListener('click', () => setTab('spend'));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
 // Einstellungen
