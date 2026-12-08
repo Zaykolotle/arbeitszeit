@@ -140,24 +140,32 @@ function hourlyRate(cfg) {
   return yearly / hoursPerYear;
 }
 
+// Zahl mit max. 1 Nachkommastelle, ".0" fällt weg: 5.1 / 3 / 12.5
+const fmt = n => n.toLocaleString('de-CH', { maximumFractionDigits: 1 });
+const plural = (n, one, many) => `${fmt(n)} ${Math.round(n * 10) === 10 ? one : many}`;
+
+function hm(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return h === 0 ? `${m} min` : (m === 0 ? `${h} h` : `${h} h ${m} min`);
+}
+
+// Die grosse Zahl wechselt die Einheit, sobald sie über eine Arbeitseinheit wächst.
+// Die kleine Zeile darunter zeigt dieselbe Zeit in der nächstkleineren Einheit.
 function format(minutes, cfg) {
   minutes = Math.round(minutes);
   if (minutes < 1) return { big: '< 1 min', small: '' };
-  const h = Math.floor(minutes / 60), m = minutes % 60;
-  const big = h === 0 ? `${m} min` : (m === 0 ? `${h} h` : `${h} h ${m} min`);
 
-  const dayHours = cfg.hours / 5;
-  const days = minutes / 60 / dayHours;
-  let small = '';
-  if (days >= 1) {
-    const d = days.toLocaleString('de-CH', { maximumFractionDigits: 1 });
-    small = `≈ ${d} Arbeitstag${days >= 1.05 ? 'e' : ''}`;
-    if (days >= 21) {
-      const months = (days / (52 * 5 / 12)).toLocaleString('de-CH', { maximumFractionDigits: 1 });
-      small += ` · ${months} Monate`;
-    }
-  }
-  return { big, small };
+  const hours = minutes / 60;
+  const days = hours / (cfg.hours / 5);   // Arbeitstag = Wochenstunden / 5
+  const weeks = days / 5;                 // Arbeitswoche = 5 Tage
+  const months = weeks * 12 / 52;         // Arbeitsmonat ≈ 4.33 Wochen
+  const years = months / 12;
+
+  if (days < 1)    return { big: hm(minutes), small: '' };
+  if (weeks < 1)   return { big: plural(days, 'Tag', 'Tage'),       small: `= ${hm(minutes)} Arbeit` };
+  if (months < 1)  return { big: plural(weeks, 'Woche', 'Wochen'),  small: `≈ ${plural(days, 'Arbeitstag', 'Arbeitstage')}` };
+  if (years < 1)   return { big: plural(months, 'Monat', 'Monate'), small: `≈ ${plural(weeks, 'Arbeitswoche', 'Arbeitswochen')}` };
+  return { big: plural(years, 'Jahr', 'Jahre'), small: `≈ ${plural(months, 'Arbeitsmonat', 'Arbeitsmonate')}` };
 }
 
 function show(big, small) {
