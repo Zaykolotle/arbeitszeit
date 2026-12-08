@@ -69,6 +69,48 @@
   .row input, .row select { border: 0; outline: 0; background: none; color: var(--fg);
     font-family: inherit; font-size: 17px; text-align: right; width: 140px; }
   .hint { color: var(--muted); font-size: 13px; padding: 8px 16px 0; line-height: 1.4; }
+
+  /* Entscheidungs-Knöpfe unter dem Ergebnis */
+  .actions { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 20px; }
+  .chip { border: 0; border-radius: 999px; background: var(--card); color: var(--fg); cursor: pointer;
+    font-family: inherit; font-size: 15px; font-weight: 600; padding: 10px 18px; }
+  .chip.primary { background: var(--accent); color: var(--accent-fg); }
+  .chip.quiet { background: none; color: var(--muted); font-weight: 500; padding: 10px 8px; }
+  .chip:active { opacity: .7; }
+  .later { display: flex; gap: 8px; margin-top: 20px; }
+  .later input { flex: 1; min-width: 0; border: 0; outline: 0; border-radius: 999px; background: var(--card);
+    color: var(--fg); font-family: inherit; font-size: 16px; padding: 10px 16px; }
+
+  /* Fällige Wunsch-Karte */
+  .due { background: var(--card); border-radius: 16px; padding: 16px; text-align: center; }
+  .due .q { color: var(--muted); font-size: 14px; }
+  .due .name { font-size: 20px; font-weight: 700; margin-top: 6px; overflow-wrap: anywhere; }
+  .due .meta { color: var(--muted); font-size: 15px; margin-top: 2px; }
+  .due .actions { margin-top: 14px; }
+  .due .chip { background: var(--bg); }
+  .due .chip.primary { background: var(--accent); }
+  .due .chip.quiet, .item .chip.quiet { background: none; }
+
+  footer { text-align: center; padding-bottom: 16px; min-height: 52px; }
+  .stats { background: none; border: 0; color: var(--muted); font-family: inherit; font-size: 15px;
+    padding: 12px; cursor: pointer; }
+  .stats b { color: var(--fg); font-weight: 600; }
+
+  /* Übersicht */
+  .total { text-align: center; padding: 12px 0 24px; }
+  .total .big { font-size: 40px; font-weight: 700; letter-spacing: -.5px; }
+  .total .small { color: var(--muted); margin-top: 4px; }
+  .section { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .4px;
+    margin: 24px 16px 8px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .item .txt { flex: 1; min-width: 0; }
+  .item .t1 { font-size: 17px; overflow-wrap: anywhere; }
+  .item .t2 { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .item .chip { font-size: 14px; padding: 8px 12px; background: var(--bg); }
+  .empty { color: var(--muted); padding: 14px 16px; font-size: 15px; }
+  .reset { display: block; margin: 32px auto 0; background: none; border: 0; color: #ff3b30;
+    font-family: inherit; font-size: 15px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -83,6 +125,7 @@
 </header>
 
 <main>
+  <div id="due"></div>
   <form id="calc" class="price" autocomplete="off">
     <span id="cur">CHF</span>
     <input id="price" type="text" inputmode="decimal" placeholder="0" aria-label="Preis" enterkeyhint="go">
@@ -90,6 +133,18 @@
   <button class="go" id="go" form="calc" type="submit">Wie lange?</button>
   <div class="result" id="result" aria-live="polite"></div>
 </main>
+
+<footer><button class="stats" id="openList" hidden></button></footer>
+
+<dialog id="list">
+  <form method="dialog" class="sheet">
+    <div class="sheet-head">
+      <h2>Verzicht</h2>
+      <button class="done" value="ok">Fertig</button>
+    </div>
+    <div id="listBody"></div>
+  </form>
+</dialog>
 
 <dialog id="settings">
   <form method="dialog" class="sheet">
@@ -114,18 +169,41 @@
         <label for="currency">Währung</label>
         <input id="currency" type="text" maxlength="4" placeholder="CHF">
       </div>
+      <div class="row">
+        <label for="wait">Bedenkzeit</label>
+        <select id="wait">
+          <option value="1">1 Tag</option><option value="3">3 Tage</option>
+          <option value="7">7 Tage</option><option value="14">14 Tage</option>
+          <option value="30">30 Tage</option>
+        </select>
+      </div>
     </div>
-    <p class="hint">Nettolohn verwenden – also das, was effektiv auf dem Konto landet. Daten bleiben nur auf diesem Gerät.</p>
+    <p class="hint">Nettolohn verwenden – also das, was effektiv auf dem Konto landet. Bedenkzeit: so lange bleibt ein Wunsch auf der Warteliste, bevor die App nachfragt. Daten bleiben nur auf diesem Gerät.</p>
   </form>
 </dialog>
 
 <script>
 const KEY = 'worktime-config';
-const DEFAULTS = { salary: 0, hours: 42, months: 12, currency: 'CHF' };
+const DEFAULTS = { salary: 0, hours: 42, months: 12, currency: 'CHF', wait: 7 };
 const $ = id => document.getElementById(id);
 
 const load = () => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') });
 const save = cfg => localStorage.setItem(KEY, JSON.stringify(cfg));
+
+// Warteliste + Verzichte: { waiting: [{id,name,price,minutes,due}], skipped: [{name,price,minutes,date}] }
+const WKEY = 'worktime-wishes';
+const loadW = () => ({ waiting: [], skipped: [], ...JSON.parse(localStorage.getItem(WKEY) || '{}') });
+const saveW = w => localStorage.setItem(WKEY, JSON.stringify(w));
+const DAY = 86400000;
+
+// Kleiner DOM-Helfer: el('div', {className:'x', onclick: f}, 'Text', kind, …)
+function el(tag, props = {}, ...children) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children.filter(c => c != null && c !== ''));
+  return n;
+}
+const money = (p, cfg) => `${cfg.currency} ${p.toLocaleString('de-CH', { maximumFractionDigits: 2 })}`;
+const label = (item, cfg) => item.name || money(item.price, cfg);
 
 // "1'299.90", "1299,90", "1 299" → 1299.9
 function num(str) {
@@ -168,25 +246,141 @@ function format(minutes, cfg) {
   return { big: plural(years, 'Jahr', 'Jahre'), small: `≈ ${plural(months, 'Arbeitsmonat', 'Arbeitsmonate')}` };
 }
 
-function show(big, small) {
+function show(big, small, extra) {
   const r = $('result');
-  r.innerHTML = '';
-  const b = document.createElement('div'); b.className = 'big'; b.textContent = big;
-  const s = document.createElement('div'); s.className = 'small'; s.textContent = small;
-  r.append(b, s);
+  r.replaceChildren(el('div', { className: 'big' }, big), el('div', { className: 'small' }, small), ...(extra ? [extra] : []));
   r.classList.remove('pop'); void r.offsetWidth; r.classList.add('pop');
 }
 
+function reset() {
+  $('price').value = '';
+  $('result').replaceChildren();
+}
+
+// ---------- Rechnen + Entscheiden ----------
 $('calc').addEventListener('submit', e => {
   e.preventDefault();
   const cfg = load();
   if (!(cfg.salary > 0) || !(cfg.hours > 0)) { openSettings(); return; }
   const price = num($('price').value);
-  if (!(price > 0)) { $('result').innerHTML = ''; $('price').focus(); return; }
-  const { big, small } = format(price / hourlyRate(cfg) * 60, cfg);
-  show(big, small);
+  if (!(price > 0)) { $('result').replaceChildren(); $('price').focus(); return; }
+  const minutes = price / hourlyRate(cfg) * 60;
+  const { big, small } = format(minutes, cfg);
+  show(big, small, decisionButtons(price, minutes));
   $('price').blur();
 });
+
+function decisionButtons(price, minutes) {
+  const box = el('div', { className: 'actions' },
+    el('button', { className: 'chip', type: 'button', onclick: () => skip({ name: '', price, minutes }) }, 'Verzichten'),
+    el('button', { className: 'chip primary', type: 'button', onclick: () => box.replaceWith(laterForm(price, minutes)) }, 'Später'),
+    el('button', { className: 'chip quiet', type: 'button', onclick: reset }, 'Kaufen'),
+  );
+  return box;
+}
+
+function laterForm(price, minutes) {
+  const input = el('input', { type: 'text', placeholder: 'Was ist es?', maxLength: 60, enterKeyHint: 'done' });
+  const f = el('form', { className: 'later', autocomplete: 'off' }, input,
+    el('button', { className: 'chip primary', type: 'submit' }, 'Merken'));
+  f.addEventListener('submit', e => { e.preventDefault(); addWaiting(input.value.trim(), price, minutes); });
+  setTimeout(() => input.focus(), 50);
+  return f;
+}
+
+function addWaiting(name, price, minutes) {
+  const cfg = load(), w = loadW();
+  w.waiting.push({ id: Date.now(), name, price, minutes, due: Date.now() + cfg.wait * DAY });
+  saveW(w);
+  $('price').value = '';
+  show('Gemerkt', `Ich frage dich in ${plural(cfg.wait, 'Tag', 'Tagen')} nochmal.`);
+  refresh();
+}
+
+// Verzicht zählen – direkt, aus der Warteliste oder von der fälligen Karte
+function skip(item, fromWaitingId) {
+  const cfg = load(), w = loadW();
+  if (fromWaitingId) w.waiting = w.waiting.filter(x => x.id !== fromWaitingId);
+  w.skipped.unshift({ name: item.name, price: item.price, minutes: item.minutes, date: Date.now() });
+  saveW(w);
+  if (!fromWaitingId) {
+    $('price').value = '';
+    show(`+ ${format(item.minutes, cfg).big}`, 'Freizeit gespart');
+  }
+  refresh();
+}
+
+function buy(id) {
+  const w = loadW();
+  w.waiting = w.waiting.filter(x => x.id !== id);
+  saveW(w);
+  refresh();
+}
+
+// ---------- Fällige Wünsche, Fusszeile, Übersicht ----------
+function refresh() {
+  const cfg = load(), w = loadW(), now = Date.now();
+
+  // Fällige Karte: immer nur ein Wunsch auf einmal
+  const due = w.waiting.filter(x => x.due <= now).sort((a, b) => a.due - b.due)[0];
+  $('due').replaceChildren(due ? el('div', { className: 'due' },
+    el('div', { className: 'q' }, 'Bedenkzeit vorbei – willst du das immer noch?'),
+    el('div', { className: 'name' }, label(due, cfg)),
+    el('div', { className: 'meta' }, `${due.name ? money(due.price, cfg) + ' · ' : ''}${format(due.minutes, cfg).big}`),
+    el('div', { className: 'actions' },
+      el('button', { className: 'chip primary', type: 'button', onclick: () => skip(due, due.id) }, 'Nein, verzichten'),
+      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(due.id) }, 'Ja, kaufen')),
+  ) : '');
+
+  // Fusszeile
+  const saved = w.skipped.reduce((s, x) => s + x.minutes, 0);
+  const parts = [];
+  if (saved > 0) parts.push(el('span', {}, el('b', {}, format(saved, cfg).big), ' gespart'));
+  if (w.waiting.length) parts.push(`${w.waiting.length} auf der Warteliste`);
+  const btn = $('openList');
+  btn.hidden = parts.length === 0;
+  btn.replaceChildren(...parts.flatMap((p, i) => i ? [' · ', p] : [p]));
+
+  if ($('list').open) renderList();
+}
+
+function renderList() {
+  const cfg = load(), w = loadW(), now = Date.now();
+  const saved = w.skipped.reduce((s, x) => s + x.minutes, 0);
+  const savedMoney = w.skipped.reduce((s, x) => s + x.price, 0);
+
+  const waiting = [...w.waiting].sort((a, b) => a.due - b.due).map(x => {
+    const left = Math.ceil((x.due - now) / DAY);
+    return el('div', { className: 'item' },
+      el('div', { className: 'txt' },
+        el('div', { className: 't1' }, label(x, cfg)),
+        el('div', { className: 't2' }, `${format(x.minutes, cfg).big} · ${left > 0 ? 'noch ' + plural(left, 'Tag', 'Tage') : 'fällig'}`)),
+      el('button', { className: 'chip', type: 'button', onclick: () => skip(x, x.id) }, 'Verzichten'),
+      el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(x.id) }, 'Kaufen'));
+  });
+
+  const skipped = w.skipped.map(x => el('div', { className: 'item' },
+    el('div', { className: 'txt' },
+      el('div', { className: 't1' }, label(x, cfg)),
+      el('div', { className: 't2' },
+        `${format(x.minutes, cfg).big} · ${new Date(x.date).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}`))));
+
+  $('listBody').replaceChildren(
+    el('div', { className: 'total' },
+      el('div', { className: 'big' }, saved > 0 ? format(saved, cfg).big : '0 min'),
+      el('div', { className: 'small' }, `Freizeit gespart · ${money(savedMoney, cfg)}`)),
+    el('div', { className: 'section' }, 'Warteliste'),
+    el('div', { className: 'group' }, ...(waiting.length ? waiting : [el('div', { className: 'empty' }, 'Nichts auf der Warteliste.')])),
+    el('div', { className: 'section' }, 'Verzichtet'),
+    el('div', { className: 'group' }, ...(skipped.length ? skipped : [el('div', { className: 'empty' }, 'Noch nichts.')])),
+    el('button', { className: 'reset', type: 'button', onclick: () => {
+      if (confirm('Warteliste und Verzicht-Zähler wirklich löschen?')) { saveW({ waiting: [], skipped: [] }); refresh(); }
+    } }, 'Alles zurücksetzen'),
+  );
+}
+
+$('openList').addEventListener('click', () => { renderList(); $('list').showModal(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
 // Einstellungen
 function openSettings() {
@@ -195,6 +389,7 @@ function openSettings() {
   $('hours').value = cfg.hours || '';
   $('months').value = String(cfg.months);
   $('currency').value = cfg.currency;
+  $('wait').value = String(cfg.wait);
   $('settings').showModal();
 }
 $('openSettings').addEventListener('click', openSettings);
@@ -204,13 +399,16 @@ $('settings').addEventListener('close', () => {
     hours: num($('hours').value) || DEFAULTS.hours,
     months: Number($('months').value),
     currency: ($('currency').value.trim() || DEFAULTS.currency).toUpperCase(),
+    wait: Number($('wait').value),
   };
   save(cfg);
   $('cur').textContent = cfg.currency;
   if ($('price').value) $('calc').requestSubmit();
+  refresh();
 });
 
 $('cur').textContent = load().currency;
+refresh();
 if (!(load().salary > 0)) openSettings();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
