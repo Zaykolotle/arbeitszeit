@@ -28,7 +28,18 @@
   body { display: flex; flex-direction: column;
     padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
 
-  header { display: flex; justify-content: flex-end; padding-top: 12px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; }
+  #openSettings { margin-left: auto; }
+  .badge { background: none; border: 0; color: var(--muted); font-family: inherit; font-size: 15px;
+    padding: 8px 0; cursor: pointer; }
+  .badge b { color: var(--fg); font-weight: 600; }
+  .badge.over b { color: #ff3b30; }
+
+  /* Hochrechnung unter dem Ergebnis */
+  .projection { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 15px; line-height: 1.45; }
+  .projection b { color: var(--fg); font-weight: 600; }
+  .lunch-btn { margin-top: 18px; }
   .icon-btn { background: none; border: 0; color: var(--muted); padding: 8px; cursor: pointer; }
   .icon-btn svg { width: 24px; height: 24px; display: block; }
 
@@ -116,6 +127,7 @@
 <body>
 
 <header>
+  <button class="badge" id="lunchBadge" type="button" hidden></button>
   <button class="icon-btn" id="openSettings" aria-label="Einstellungen">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="3"/>
@@ -139,7 +151,7 @@
 <dialog id="list">
   <form method="dialog" class="sheet">
     <div class="sheet-head">
-      <h2>Verzicht</h2>
+      <h2>Übersicht</h2>
       <button class="done" value="ok">Fertig</button>
     </div>
     <div id="listBody"></div>
@@ -170,6 +182,10 @@
         <input id="currency" type="text" maxlength="4" placeholder="CHF">
       </div>
       <div class="row">
+        <label for="lunch">Mittagessen / Monat</label>
+        <input id="lunch" type="text" inputmode="numeric" placeholder="6">
+      </div>
+      <div class="row">
         <label for="wait">Bedenkzeit</label>
         <select id="wait">
           <option value="1">1 Tag</option><option value="3">3 Tage</option>
@@ -178,13 +194,17 @@
         </select>
       </div>
     </div>
-    <p class="hint">Nettolohn verwenden – also das, was effektiv auf dem Konto landet. Bedenkzeit: so lange bleibt ein Wunsch auf der Warteliste, bevor die App nachfragt. Daten bleiben nur auf diesem Gerät.</p>
+    <p class="hint">Nettolohn verwenden – also das, was effektiv auf dem Konto landet. Mittagessen / Monat: wie oft du dir auswärts essen erlaubst. Bedenkzeit: so lange bleibt ein Wunsch auf der Warteliste, bevor die App nachfragt. Daten bleiben nur auf diesem Gerät.</p>
   </form>
 </dialog>
 
 <script>
 const KEY = 'worktime-config';
-const DEFAULTS = { salary: 0, hours: 42, months: 12, currency: 'CHF', wait: 7 };
+const DEFAULTS = { salary: 0, hours: 42, months: 12, currency: 'CHF', wait: 7, lunch: 6 };
+
+// Preisbereiche: darunter = Kleinkauf, dazwischen = mögliches Mittagessen
+const SMALL_MAX = 6, LUNCH_MAX = 30;
+const WORKDAYS_PER_YEAR = 230;   // 52 × 5 minus ca. 5 Wochen Ferien und Feiertage
 const $ = id => document.getElementById(id);
 
 const load = () => ({ ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') });
@@ -192,7 +212,7 @@ const save = cfg => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // Warteliste + Verzichte: { waiting: [{id,name,price,minutes,due}], skipped: [{name,price,minutes,date}] }
 const WKEY = 'worktime-wishes';
-const loadW = () => ({ waiting: [], skipped: [], ...JSON.parse(localStorage.getItem(WKEY) || '{}') });
+const loadW = () => ({ waiting: [], skipped: [], lunches: [], ...JSON.parse(localStorage.getItem(WKEY) || '{}') });
 const saveW = w => localStorage.setItem(WKEY, JSON.stringify(w));
 const DAY = 86400000;
 
@@ -266,17 +286,61 @@ $('calc').addEventListener('submit', e => {
   if (!(price > 0)) { $('result').replaceChildren(); $('price').focus(); return; }
   const minutes = price / hourlyRate(cfg) * 60;
   const { big, small } = format(minutes, cfg);
-  show(big, small, decisionButtons(price, minutes));
+  const isLunch = cfg.lunch > 0 && price >= SMALL_MAX && price <= LUNCH_MAX;
+  const extra = el('div', {}, projection(price, cfg, isLunch),
+    isLunch ? el('button', { className: 'chip primary lunch-btn', type: 'button', onclick: () => logLunch(price) }, 'Mittagessen eintragen') : null,
+    decisionButtons(price, minutes, !isLunch));
+  show(big, small, extra);
   $('price').blur();
 });
 
-function decisionButtons(price, minutes) {
+// Hochrechnung: kleine Beträge summieren sich – das soll sichtbar werden
+function projection(price, cfg, isLunch) {
+  let head, perYear;
+  if (price < SMALL_MAX) { head = 'Jeden Arbeitstag gekauft:'; perYear = price * WORKDAYS_PER_YEAR; }
+  else if (isLunch)      { head = `Als Mittagessen, ${cfg.lunch}× pro Monat:`; perYear = price * cfg.lunch * 12; }
+  else return null;
+  const time = format(perYear / hourlyRate(cfg) * 60, cfg).big;
+  return el('div', { className: 'projection' }, head, el('br'),
+    '≈ ', el('b', {}, `${money(Math.round(perYear), cfg)} pro Jahr`), ' · ', el('b', {}, time), ' Arbeit');
+}
+
+function decisionButtons(price, minutes, laterIsPrimary = true) {
   const box = el('div', { className: 'actions' },
     el('button', { className: 'chip', type: 'button', onclick: () => skip({ name: '', price, minutes }) }, 'Verzichten'),
-    el('button', { className: 'chip primary', type: 'button', onclick: () => box.replaceWith(laterForm(price, minutes)) }, 'Später'),
+    el('button', { className: 'chip' + (laterIsPrimary ? ' primary' : ''), type: 'button', onclick: () => box.replaceWith(laterForm(price, minutes)) }, 'Später'),
     el('button', { className: 'chip quiet', type: 'button', onclick: reset }, 'Kaufen'),
   );
   return box;
+}
+
+// ---------- Mittagszähler ----------
+const monthName = () => new Date().toLocaleDateString('de-CH', { month: 'long' });
+function lunchesThisMonth(w = loadW()) {
+  const now = new Date();
+  return w.lunches.filter(l => { const d = new Date(l.date); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
+}
+// Betrag der Mittagessen, die über dem Plan liegen (alles ab dem (n+1)-ten Essen)
+const overPlan = (list, cfg) => list.slice(cfg.lunch).reduce((s, l) => s + l.price, 0);
+
+function logLunch(price) {
+  const cfg = load(), w = loadW();
+  w.lunches.push({ id: Date.now(), date: Date.now(), price });
+  saveW(w);
+  const list = lunchesThisMonth(w), n = list.length;
+  $('price').value = '';
+  show(`${n} von ${cfg.lunch}`,
+    n > cfg.lunch ? `Mittagessen im ${monthName()} · ${money(overPlan(list, cfg), cfg)} über Plan`
+    : n === cfg.lunch ? `Mittagessen im ${monthName()} · Plan ausgeschöpft`
+    : `Mittagessen im ${monthName()} · noch ${cfg.lunch - n} übrig`);
+  refresh();
+}
+
+function removeLunch(id) {
+  const w = loadW();
+  w.lunches = w.lunches.filter(l => l.id !== id);
+  saveW(w);
+  refresh();
 }
 
 function laterForm(price, minutes) {
@@ -332,6 +396,12 @@ function refresh() {
       el('button', { className: 'chip quiet', type: 'button', onclick: () => buy(due.id) }, 'Ja, kaufen')),
   ) : '');
 
+  // Mittagszähler oben links – sichtbar, sobald einmal ein Mittagessen eingetragen wurde
+  const lunches = lunchesThisMonth(w), badge = $('lunchBadge');
+  badge.hidden = !(cfg.lunch > 0 && w.lunches.length > 0);
+  badge.classList.toggle('over', lunches.length > cfg.lunch);
+  badge.replaceChildren('Mittag ', el('b', {}, `${lunches.length} von ${cfg.lunch}`));
+
   // Fusszeile
   const saved = w.skipped.reduce((s, x) => s + x.minutes, 0);
   const parts = [];
@@ -365,21 +435,38 @@ function renderList() {
       el('div', { className: 't2' },
         `${format(x.minutes, cfg).big} · ${new Date(x.date).toLocaleDateString('de-CH', { day: 'numeric', month: 'short' })}`))));
 
+  const lunchList = lunchesThisMonth(w);
+  const lunchRows = [...lunchList].reverse().map(l => el('div', { className: 'item' },
+    el('div', { className: 'txt' },
+      el('div', { className: 't1' }, money(l.price, cfg)),
+      el('div', { className: 't2' }, new Date(l.date).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' }))),
+    el('button', { className: 'chip quiet', type: 'button', onclick: () => removeLunch(l.id) }, 'Entfernen')));
+  const lunchSum = lunchList.reduce((s, l) => s + l.price, 0);
+  const over = overPlan(lunchList, cfg);
+  const lunchSection = cfg.lunch > 0 ? [
+    el('div', { className: 'section' },
+      `Mittagessen ${monthName()} · ${lunchList.length} von ${cfg.lunch} · ${money(lunchSum, cfg)}${over > 0 ? ` · ${money(over, cfg)} über Plan` : ''}`),
+    el('div', { className: 'group' }, ...(lunchRows.length ? lunchRows : [el('div', { className: 'empty' }, 'Diesen Monat noch keins.')])),
+  ] : [];
+
   $('listBody').replaceChildren(
     el('div', { className: 'total' },
       el('div', { className: 'big' }, saved > 0 ? format(saved, cfg).big : '0 min'),
       el('div', { className: 'small' }, `Freizeit gespart · ${money(savedMoney, cfg)}`)),
+    ...lunchSection,
     el('div', { className: 'section' }, 'Warteliste'),
     el('div', { className: 'group' }, ...(waiting.length ? waiting : [el('div', { className: 'empty' }, 'Nichts auf der Warteliste.')])),
     el('div', { className: 'section' }, 'Verzichtet'),
     el('div', { className: 'group' }, ...(skipped.length ? skipped : [el('div', { className: 'empty' }, 'Noch nichts.')])),
     el('button', { className: 'reset', type: 'button', onclick: () => {
-      if (confirm('Warteliste und Verzicht-Zähler wirklich löschen?')) { saveW({ waiting: [], skipped: [] }); refresh(); }
+      if (confirm('Warteliste, Verzicht-Zähler und Mittagessen wirklich löschen?')) { saveW({ waiting: [], skipped: [], lunches: [] }); refresh(); }
     } }, 'Alles zurücksetzen'),
   );
 }
 
-$('openList').addEventListener('click', () => { renderList(); $('list').showModal(); });
+const openList = () => { renderList(); $('list').showModal(); };
+$('openList').addEventListener('click', openList);
+$('lunchBadge').addEventListener('click', openList);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
 // Einstellungen
@@ -390,6 +477,7 @@ function openSettings() {
   $('months').value = String(cfg.months);
   $('currency').value = cfg.currency;
   $('wait').value = String(cfg.wait);
+  $('lunch').value = String(cfg.lunch);
   $('settings').showModal();
 }
 $('openSettings').addEventListener('click', openSettings);
@@ -400,7 +488,9 @@ $('settings').addEventListener('close', () => {
     months: Number($('months').value),
     currency: ($('currency').value.trim() || DEFAULTS.currency).toUpperCase(),
     wait: Number($('wait').value),
+    lunch: Math.max(0, Math.round(num($('lunch').value))) || 0,
   };
+  if ($('lunch').value.trim() === '') cfg.lunch = DEFAULTS.lunch;
   save(cfg);
   $('cur').textContent = cfg.currency;
   if ($('price').value) $('calc').requestSubmit();
